@@ -459,6 +459,8 @@ const makeStyles = (colors: Palette) =>
   },
   face: {
     alignItems: "center",
+    alignSelf: "stretch",
+    width: "100%",
   },
   eyebrow: {
     color: colors.muted,
@@ -469,6 +471,7 @@ const makeStyles = (colors: Palette) =>
     marginBottom: 10,
   },
   word: {
+    alignSelf: "stretch",
     color: colors.ink,
     fontSize: 36,
     lineHeight: 42,
@@ -476,6 +479,7 @@ const makeStyles = (colors: Palette) =>
     textAlign: "center",
   },
   prompt: {
+    alignSelf: "stretch",
     color: colors.ink,
     fontSize: 22,
     lineHeight: 28,
@@ -483,6 +487,7 @@ const makeStyles = (colors: Palette) =>
     textAlign: "center",
   },
   answer: {
+    alignSelf: "stretch",
     color: colors.indigo,
     fontSize: 32,
     lineHeight: 38,
