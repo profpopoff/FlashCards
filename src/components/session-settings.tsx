@@ -1,6 +1,12 @@
 import { ReactNode, createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 
 import {
+  DEFAULT_NEW_CARD_CAP,
+  NewCardCap,
+  getNewCardCap,
+  setNewCardCap as persistNewCardCap,
+} from "@/data/new-card-cap";
+import {
   DEFAULT_SESSION_SIZE,
   getSessionSize,
   SessionSize,
@@ -17,6 +23,8 @@ type SessionSettingsContextValue = {
   ready: boolean;
   sessionSize: SessionSize;
   setSessionSize: (size: SessionSize) => Promise<void>;
+  newCardCap: NewCardCap;
+  setNewCardCap: (cap: NewCardCap) => Promise<void>;
   studyMode: StudyMode;
   setStudyMode: (mode: StudyMode) => Promise<void>;
 };
@@ -26,14 +34,16 @@ const SessionSettingsContext = createContext<SessionSettingsContextValue | null>
 export function SessionSettingsProvider({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false);
   const [sessionSize, setSessionSizeState] = useState<SessionSize>(DEFAULT_SESSION_SIZE);
+  const [newCardCap, setNewCardCapState] = useState<NewCardCap>(DEFAULT_NEW_CARD_CAP);
   const [studyMode, setStudyModeState] = useState<StudyMode>(DEFAULT_STUDY_MODE);
 
   useEffect(() => {
     let active = true;
-    Promise.all([getSessionSize(), getStudyMode()])
-      .then(([size, mode]) => {
+    Promise.all([getSessionSize(), getNewCardCap(), getStudyMode()])
+      .then(([size, cap, mode]) => {
         if (!active) return;
         setSessionSizeState(size);
+        setNewCardCapState(cap);
         setStudyModeState(mode);
         setReady(true);
       })
@@ -50,6 +60,11 @@ export function SessionSettingsProvider({ children }: { children: ReactNode }) {
     await persistSessionSize(size);
   }, []);
 
+  const setNewCardCap = useCallback(async (cap: NewCardCap) => {
+    setNewCardCapState(cap);
+    await persistNewCardCap(cap);
+  }, []);
+
   const setStudyMode = useCallback(async (mode: StudyMode) => {
     setStudyModeState(mode);
     await persistStudyMode(mode);
@@ -60,10 +75,12 @@ export function SessionSettingsProvider({ children }: { children: ReactNode }) {
       ready,
       sessionSize,
       setSessionSize,
+      newCardCap,
+      setNewCardCap,
       studyMode,
       setStudyMode,
     }),
-    [ready, sessionSize, setSessionSize, studyMode, setStudyMode],
+    [ready, sessionSize, setSessionSize, newCardCap, setNewCardCap, studyMode, setStudyMode],
   );
 
   return <SessionSettingsContext.Provider value={value}>{children}</SessionSettingsContext.Provider>;

@@ -20,6 +20,7 @@ import { Screen } from "@/components/screen";
 import { Pronunciation, TagPill } from "@/components/tag-pill";
 import { useTheme, useThemedStyles } from "@/components/theme-provider";
 import { Palette } from "@/constants/theme";
+import { parseBulkImport } from "@/data/bulk-import";
 import { pickWordPlaceholder, WordPlaceholder } from "@/data/placeholders";
 import { Card, Tag } from "@/data/types";
 import { useLibrary } from "@/data/store";
@@ -29,10 +30,11 @@ type Field = "word" | "pronunciation" | "translation" | "tag";
 export default function WordsScreen() {
   const { colors } = useTheme();
   const styles = useThemedStyles(makeStyles);
-  const { cards, tags, addCard, updateCard, deleteCard, addTag } = useLibrary();
+  const { cards, tags, addCard, addCards, updateCard, deleteCard, addTag } = useLibrary();
   const [query, setQuery] = useState("");
   const [tagId, setTagId] = useState("all");
   const [sheet, setSheet] = useState<{ key: number; card: Card | null; tagIds: string[] } | null>(null);
+  const [bulkOpen, setBulkOpen] = useState(false);
   const sheetKey = useRef(0);
   const composeHandled = useRef(false);
   const params = useLocalSearchParams<{ compose?: string }>();
@@ -79,7 +81,13 @@ export default function WordsScreen() {
               <Text style={styles.addWordLabel}>Add</Text>
             </Pressable>
           </View>
-          <Text style={styles.total}>{cards.length} total</Text>
+          <View style={styles.metaRow}>
+            <Text style={styles.total}>{cards.length} total</Text>
+            <Text style={styles.metaDot}>·</Text>
+            <Pressable accessibilityRole="button" onPress={() => setBulkOpen(true)} hitSlop={6}>
+              <Text style={styles.bulkLink}>Paste words</Text>
+            </Pressable>
+          </View>
         </View>
 
         <View style={styles.search}>
@@ -167,6 +175,33 @@ export default function WordsScreen() {
         }}
         onAddTag={addTag}
       />
+
+      <BulkImportSheet
+        visible={bulkOpen}
+        onClose={() => setBulkOpen(false)}
+        onImport={(text) => {
+          const parsed = parseBulkImport(text);
+          if (parsed.rows.length === 0) {
+            Alert.alert("Nothing to import", "Add one word and translation per line.");
+            return;
+          }
+          const inputs = parsed.rows.map((row) => {
+            const tagIds = row.tagNames
+              .map((name) => addTag(name))
+              .filter((id): id is string => Boolean(id));
+            return {
+              word: row.word,
+              pronunciation: row.pronunciation,
+              translation: row.translation,
+              tagIds,
+            };
+          });
+          const added = addCards(inputs);
+          setBulkOpen(false);
+          const skipNote = parsed.skipped > 0 ? ` Skipped ${parsed.skipped}.` : "";
+          Alert.alert("Imported", `Added ${added} ${added === 1 ? "word" : "words"}.${skipNote}`);
+        }}
+      />
     </Screen>
   );
 }
@@ -243,6 +278,84 @@ function WordSheet({
           onAddTag={onAddTag}
         />
       ) : null}
+    </Modal>
+  );
+}
+
+function BulkImportSheet({
+  visible,
+  onClose,
+  onImport,
+}: {
+  visible: boolean;
+  onClose: () => void;
+  onImport: (text: string) => void;
+}) {
+  const { colors } = useTheme();
+  const styles = useThemedStyles(makeStyles);
+  const [text, setText] = useState("");
+  const [focused, setFocused] = useState(false);
+
+  useEffect(() => {
+    if (!visible) setText("");
+  }, [visible]);
+
+  return (
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
+      <KeyboardAvoidingView style={styles.backdrop} behavior="padding" keyboardVerticalOffset={Platform.OS === "android" ? 0 : 8}>
+        <Pressable style={styles.backdropPress} onPress={onClose} />
+        <View style={styles.sheet}>
+          <View style={styles.sheetHeader}>
+            <Text style={styles.sheetTitle}>Paste words</Text>
+            <Pressable accessibilityRole="button" onPress={onClose} hitSlop={8}>
+              <Text style={styles.cancel}>Cancel</Text>
+            </Pressable>
+          </View>
+          <ScrollView
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="interactive"
+            automaticallyAdjustKeyboardInsets
+            showsVerticalScrollIndicator={false}
+            style={styles.form}
+            contentContainerStyle={styles.sheetContent}
+          >
+            <Text style={styles.bulkHint}>
+              One per line, fields separated by \ :{"\n"}
+              word \ translation{"\n"}
+              word \ pronunciation \ translation{"\n"}
+              word \ pronunciation \ translation \ tag1 \ tag2{"\n"}
+              Skip pronunciation with an empty slot: word \\ translation \ tag1 \ tag2
+            </Text>
+            <TextInput
+              value={text}
+              onChangeText={setText}
+              onFocus={() => setFocused(true)}
+              onBlur={() => setFocused(false)}
+              placeholder={"bonjour \\ hello\nmerci \\ mer-see \\ thank you\nhola \\\\ hello \\ Greetings \\ Basics"}
+              placeholderTextColor={colors.placeholder}
+              multiline
+              textAlignVertical="top"
+              autoCapitalize="none"
+              autoCorrect={false}
+              style={[styles.input, styles.bulkInput, focused && styles.inputFocused]}
+            />
+          </ScrollView>
+          <View style={styles.actions}>
+            <Pressable
+              accessibilityRole="button"
+              disabled={text.trim().length === 0}
+              onPress={() => onImport(text)}
+              style={({ pressed }) => [
+                styles.save,
+                text.trim().length === 0 && styles.saveDisabled,
+                pressed && text.trim().length > 0 && styles.pressed,
+              ]}
+            >
+              <Text style={styles.saveLabel}>Import</Text>
+            </Pressable>
+          </View>
+        </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }
@@ -526,10 +639,33 @@ const makeStyles = (colors: Palette) =>
     fontSize: 17,
     fontWeight: "700",
   },
-  total: {
+  metaRow: {
     marginTop: 2,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
+  total: {
     color: colors.muted,
     fontSize: 15,
+  },
+  metaDot: {
+    color: colors.muted,
+    fontSize: 15,
+  },
+  bulkLink: {
+    color: colors.indigo,
+    fontSize: 15,
+    fontWeight: "600",
+  },
+  bulkHint: {
+    marginBottom: 10,
+    color: colors.muted,
+    fontSize: 14,
+    lineHeight: 20,
+  },
+  bulkInput: {
+    minHeight: 180,
   },
   search: {
     marginTop: 16,

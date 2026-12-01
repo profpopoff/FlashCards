@@ -5,16 +5,24 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { FilterChip } from "@/components/filter-chip";
 import { Screen } from "@/components/screen";
 import { useSessionSettings } from "@/components/session-settings";
+import { useStudyActivity } from "@/components/study-activity";
 import { useThemedStyles } from "@/components/theme-provider";
 import { formatStudyDate, Palette } from "@/constants/theme";
 import { countByState, dueCards, estimateMinutes } from "@/data/schedule";
 import { sessionCountFor } from "@/data/session-size";
+import {
+  deckProgressCounts,
+  reviewsOnDay,
+  reviewsThisWeek,
+  studyStreak,
+} from "@/data/study-activity";
 import { useLibrary } from "@/data/store";
 
 export default function StudyHomeScreen() {
   const styles = useThemedStyles(makeStyles);
   const { cards, tags } = useLibrary();
   const { sessionSize } = useSessionSettings();
+  const { activity } = useStudyActivity();
   const [selectedTag, setSelectedTag] = useState("all");
   const selected = tags.some((tag) => tag.id === selectedTag) ? selectedTag : "all";
   const queue = useMemo(() => dueCards(cards, selected), [cards, selected]);
@@ -23,6 +31,10 @@ export default function StudyHomeScreen() {
   const minutes = estimateMinutes(sessionCount);
   const isEmptyLibrary = cards.length === 0;
   const isCapped = sessionSize !== null && counts.total > sessionSize;
+  const progress = useMemo(() => deckProgressCounts(cards), [cards]);
+  const streak = studyStreak(activity);
+  const todayReviews = reviewsOnDay(activity);
+  const weekReviews = reviewsThisWeek(activity);
 
   const chips = tags
     .map((tag) => ({ tag, count: dueCards(cards, tag.id).length }))
@@ -83,6 +95,22 @@ export default function StudyHomeScreen() {
         <Stat value={counts.learning} label="Learning" />
         <Stat value={counts.review} label="Review" />
       </View>
+
+      {!isEmptyLibrary ? (
+        <>
+          <Text style={styles.section}>Progress</Text>
+          <View style={styles.stats}>
+            <Stat value={streak} label="Streak" />
+            <Stat value={todayReviews} label="Today" />
+            <Stat value={weekReviews} label="7 days" />
+          </View>
+          <View style={[styles.stats, styles.statsFollow]}>
+            <Stat value={progress.new} label="New" />
+            <Stat value={progress.learning} label="Learning" />
+            <Stat value={progress.strong} label="Strong" />
+          </View>
+        </>
+      ) : null}
 
       <Text style={styles.section}>Study by tag</Text>
       {isEmptyLibrary ? (
@@ -197,6 +225,9 @@ const makeStyles = (colors: Palette) =>
     flexDirection: "row",
     gap: 10,
     marginTop: 16,
+  },
+  statsFollow: {
+    marginTop: 10,
   },
   stat: {
     flex: 1,

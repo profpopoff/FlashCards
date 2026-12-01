@@ -3,6 +3,7 @@ import { StatusBar } from "expo-status-bar";
 import { StyleSheet, View } from "react-native";
 
 import { SessionSettingsProvider } from "@/components/session-settings";
+import { StudyActivityProvider } from "@/components/study-activity";
 import { StudyRemindersProvider } from "@/components/study-reminders";
 import { ThemeProvider, useTheme, useThemedStyles } from "@/components/theme-provider";
 import { Palette } from "@/constants/theme";
@@ -13,9 +14,11 @@ export default function RootLayout() {
     <ThemeProvider>
       <LibraryProvider>
         <SessionSettingsProvider>
-          <StudyRemindersProvider>
-            <ThemedShell />
-          </StudyRemindersProvider>
+          <StudyActivityProvider>
+            <StudyRemindersProvider>
+              <ThemedShell />
+            </StudyRemindersProvider>
+          </StudyActivityProvider>
         </SessionSettingsProvider>
       </LibraryProvider>
     </ThemeProvider>

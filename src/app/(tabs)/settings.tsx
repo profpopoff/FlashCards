@@ -20,6 +20,12 @@ import { useTheme, useThemedStyles } from "@/components/theme-provider";
 import { AppearancePreference, Palette } from "@/constants/theme";
 import { ImportPreview, librarySummary } from "@/data/library-io";
 import {
+  clampNewCardCap,
+  getLastCustomNewCardCap,
+  isCustomNewCardCap,
+  NEW_CARD_CAP_OPTIONS,
+} from "@/data/new-card-cap";
+import {
   clampSessionSize,
   getLastCustomSessionSize,
   isCustomSessionSize,
@@ -40,15 +46,26 @@ export default function SettingsScreen() {
   const { preference, setPreference, colors } = useTheme();
   const { tags, cards, replaceLibrary, mergeLibrary } = useLibrary();
   const reminders = useStudyReminders();
-  const { sessionSize, setSessionSize, studyMode, setStudyMode, ready: sessionReady } = useSessionSettings();
+  const {
+    sessionSize,
+    setSessionSize,
+    newCardCap,
+    setNewCardCap,
+    studyMode,
+    setStudyMode,
+    ready: sessionReady,
+  } = useSessionSettings();
   const styles = useThemedStyles(makeStyles);
   const [busy, setBusy] = useState<"export" | "import" | null>(null);
   const [reminderBusy, setReminderBusy] = useState(false);
   const [pickingTime, setPickingTime] = useState(false);
   const [customDraft, setCustomDraft] = useState("");
   const [customFocused, setCustomFocused] = useState(false);
+  const [newCapDraft, setNewCapDraft] = useState("");
+  const [newCapFocused, setNewCapFocused] = useState(false);
   const transferSupported = isLibraryTransferSupported();
   const customSelected = isCustomSessionSize(sessionSize);
+  const customNewCapSelected = isCustomNewCardCap(newCardCap);
   const reminderDate = useMemo(() => {
     const date = new Date();
     date.setHours(reminders.time.hour, reminders.time.minute, 0, 0);
@@ -69,6 +86,21 @@ export default function SettingsScreen() {
       active = false;
     };
   }, [sessionReady, sessionSize]);
+
+  useEffect(() => {
+    if (!sessionReady) return;
+    if (isCustomNewCardCap(newCardCap)) {
+      setNewCapDraft(String(newCardCap));
+      return;
+    }
+    let active = true;
+    getLastCustomNewCardCap().then((value) => {
+      if (active) setNewCapDraft(String(value));
+    });
+    return () => {
+      active = false;
+    };
+  }, [sessionReady, newCardCap]);
 
   async function selectCustom() {
     if (customSelected) return;
@@ -94,6 +126,34 @@ export default function SettingsScreen() {
     const next = clampSessionSize(Number.isFinite(value) && value > 0 ? value : fallback);
     setCustomDraft(String(next));
     void setSessionSize(next);
+  }
+
+  async function selectCustomNewCap() {
+    if (customNewCapSelected) return;
+    const fromDraft = Number(newCapDraft);
+    const next = clampNewCardCap(
+      Number.isFinite(fromDraft) && fromDraft > 0 ? fromDraft : await getLastCustomNewCardCap(),
+    );
+    setNewCapDraft(String(next));
+    await setNewCardCap(next);
+  }
+
+  function onNewCapDraftChange(text: string) {
+    const cleaned = text.replace(/[^0-9]/g, "").slice(0, 3);
+    setNewCapDraft(cleaned);
+    const value = Number(cleaned);
+    if (Number.isFinite(value) && value > 0) {
+      void setNewCardCap(clampNewCardCap(value));
+    }
+  }
+
+  function onNewCapBlur() {
+    setNewCapFocused(false);
+    const value = Number(newCapDraft);
+    const fallback = typeof newCardCap === "number" ? newCardCap : 15;
+    const next = clampNewCardCap(Number.isFinite(value) && value > 0 ? value : fallback);
+    setNewCapDraft(String(next));
+    void setNewCardCap(next);
   }
 
   async function onToggleReminders(next: boolean) {
@@ -267,6 +327,56 @@ export default function SettingsScreen() {
           accessibilityState={{ selected: false }}
           disabled={!sessionReady}
           onPress={selectCustom}
+          style={({ pressed }) => [styles.customRow, pressed && styles.pressed]}
+        >
+          <Text style={styles.customLabel}>Custom</Text>
+          <Text style={styles.customHint}>Set your own</Text>
+        </Pressable>
+      )}
+
+      <Text style={styles.section}>New cards per day</Text>
+      <Text style={styles.sectionCopy}>Cap how many brand-new words enter study each day.</Text>
+      <View accessibilityLabel="New cards per day" style={styles.segment}>
+        {NEW_CARD_CAP_OPTIONS.map((option) => {
+          const selected = newCardCap === option.value;
+          return (
+            <Pressable
+              key={option.label}
+              accessibilityRole="button"
+              accessibilityState={{ selected }}
+              disabled={!sessionReady}
+              onPress={() => setNewCardCap(option.value)}
+              style={[styles.option, selected && styles.optionOn]}
+            >
+              <Text style={[styles.optionLabel, selected && styles.optionLabelOn]}>{option.label}</Text>
+            </Pressable>
+          );
+        })}
+      </View>
+      {customNewCapSelected ? (
+        <View style={[styles.customRow, newCapFocused && styles.customRowFocused]}>
+          <Text style={styles.customLabel}>Custom</Text>
+          <TextInput
+            accessibilityLabel="Custom new cards per day"
+            value={newCapDraft}
+            onChangeText={onNewCapDraftChange}
+            onFocus={() => setNewCapFocused(true)}
+            onBlur={onNewCapBlur}
+            keyboardType="number-pad"
+            returnKeyType="done"
+            maxLength={3}
+            selectTextOnFocus
+            placeholder="15"
+            placeholderTextColor={colors.placeholder}
+            style={styles.customInput}
+          />
+        </View>
+      ) : (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ selected: false }}
+          disabled={!sessionReady}
+          onPress={selectCustomNewCap}
           style={({ pressed }) => [styles.customRow, pressed && styles.pressed]}
         >
           <Text style={styles.customLabel}>Custom</Text>

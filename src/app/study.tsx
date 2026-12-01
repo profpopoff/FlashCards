@@ -6,11 +6,14 @@ import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-n
 
 import { Screen } from "@/components/screen";
 import { useSessionSettings } from "@/components/session-settings";
+import { useStudyActivity } from "@/components/study-activity";
 import { TagPill } from "@/components/tag-pill";
 import { useTheme, useThemedStyles } from "@/components/theme-provider";
 import { Palette, tagAppearance } from "@/constants/theme";
+import type { NewCardCap } from "@/data/new-card-cap";
 import { applyRating, dueCards, previewInterval, RATINGS } from "@/data/schedule";
 import { limitSessionIds, type SessionSize } from "@/data/session-size";
+import { newIntroducedOnDay } from "@/data/study-activity";
 import type { StudyMode } from "@/data/study-mode";
 import { useLibrary } from "@/data/store";
 import { Card, Rating, Tag } from "@/data/types";
@@ -20,6 +23,7 @@ type WaitingCard = { id: string; dueAt: number };
 type StudySession = {
   tag: string;
   size: SessionSize;
+  newCap: NewCardCap;
   ids: string[];
   cursor: number;
   waiting: WaitingCard[];
@@ -30,6 +34,7 @@ type StudySession = {
 type UndoSnapshot = {
   card: Card;
   session: StudySession;
+  wasNew: boolean;
 };
 
 export default function StudyScreen() {
@@ -38,35 +43,49 @@ export default function StudyScreen() {
   const params = useLocalSearchParams<{ tag?: string }>();
   const tag = typeof params.tag === "string" ? params.tag : "all";
   const { cards, tags, rateCard, restoreCard } = useLibrary();
-  const { sessionSize, studyMode } = useSessionSettings();
-  const [session, setSession] = useState(() => startSession(tag, sessionSize, cards));
+  const { sessionSize, studyMode, newCardCap, ready: settingsReady } = useSessionSettings();
+  const { activity, ready: activityReady, recordReview, unrecordReview } = useStudyActivity();
+  const [session, setSession] = useState<StudySession | null>(null);
   const [revealed, setRevealed] = useState(false);
   const [undo, setUndo] = useState<UndoSnapshot | null>(null);
 
-  if (session.tag !== tag || session.size !== sessionSize) {
-    setSession(startSession(tag, sessionSize, cards));
+  useEffect(() => {
+    if (!settingsReady || !activityReady) return;
+    setSession(startSession(tag, sessionSize, newCardCap, cards, newIntroducedOnDay(activity)));
     setRevealed(false);
     setUndo(null);
+    // Intentionally omit `cards` / `activity` so ratings don't rebuild the queue mid-session.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [settingsReady, activityReady, tag, sessionSize, newCardCap]);
+
+  if (!session) {
+    return (
+      <Screen edges={["top", "bottom"]}>
+        <View />
+      </Screen>
+    );
   }
 
-  const reviewedCount = new Set(session.ids).size;
+  const activeSession = session;
+  const reviewedCount = new Set(activeSession.ids).size;
 
   function undoLastRating() {
     if (!undo) return;
     restoreCard(undo.card);
+    void unrecordReview(undo.wasNew);
     setSession(cloneSession(undo.session));
     setRevealed(true);
     setUndo(null);
   }
 
-  if (!session.currentId) {
+  if (!activeSession.currentId) {
     return (
       <Screen edges={["top", "bottom"]} contentStyle={styles.doneScreen}>
         <View style={styles.doneTopBar}>
           <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={leaveStudy} hitSlop={8}>
             <Ionicons name="close" size={26} color={colors.ink} />
           </Pressable>
-          {undo && session.ids.length > 0 ? (
+          {undo && activeSession.ids.length > 0 ? (
             <Pressable accessibilityRole="button" accessibilityLabel="Undo last rating" onPress={undoLastRating} hitSlop={8}>
               <Text style={styles.undoLabel}>Undo</Text>
             </Pressable>
@@ -75,9 +94,9 @@ export default function StudyScreen() {
           )}
         </View>
         <View style={styles.doneBody}>
-          <Text style={styles.doneTitle}>{session.ids.length === 0 ? "Nothing due" : "Nice work"}</Text>
+          <Text style={styles.doneTitle}>{activeSession.ids.length === 0 ? "Nothing due" : "Nice work"}</Text>
           <Text style={styles.doneCopy}>
-            {session.ids.length === 0
+            {activeSession.ids.length === 0
               ? "This set has no words to review right now."
               : `You reviewed ${reviewedCount} ${reviewedCount === 1 ? "word" : "words"}.`}
           </Text>
@@ -89,7 +108,7 @@ export default function StudyScreen() {
     );
   }
 
-  const card = cards.find((item) => item.id === session.currentId);
+  const card = cards.find((item) => item.id === activeSession.currentId);
   if (!card) {
     return (
       <Screen edges={["top", "bottom"]}>
@@ -99,21 +118,25 @@ export default function StudyScreen() {
   }
 
   const currentCard = card;
-  const total = session.ids.length;
-  const position = session.passedIds.length;
+  const total = activeSession.ids.length;
+  const position = activeSession.passedIds.length;
   const progress = position / total;
   const side = sideFor(currentCard, studyMode);
 
   function rate(rating: Rating) {
     const now = Date.now();
+    const wasNew = currentCard.state === "new";
     const next = applyRating(currentCard, rating, now);
     setUndo({
       card: { ...currentCard, tagIds: [...currentCard.tagIds] },
-      session: cloneSession(session),
+      session: cloneSession(activeSession),
+      wasNew,
     });
     rateCard(currentCard.id, rating);
+    void recordReview(wasNew);
     setRevealed(false);
     setSession((current) => {
+      if (!current) return current;
       const advanced = advanceSession(current, currentCard.id, next.state === "learning" ? next.dueAt : null, now);
       const scheduledForLater = next.dueAt - now >= 24 * 60 * 60 * 1000;
       if (!scheduledForLater || advanced.passedIds.includes(currentCard.id)) return advanced;
@@ -143,7 +166,7 @@ export default function StudyScreen() {
 
       <View style={styles.card}>
         <ScrollView contentContainerStyle={styles.cardContent} showsVerticalScrollIndicator={false}>
-          <StudyFace key={`${session.currentId}-${session.completed}`} card={currentCard} tags={tags} side={side} revealed={revealed} />
+          <StudyFace key={`${activeSession.currentId}-${activeSession.completed}`} card={currentCard} tags={tags} side={side} revealed={revealed} />
         </ScrollView>
       </View>
 
@@ -317,11 +340,26 @@ function cloneSession(session: StudySession): StudySession {
   };
 }
 
-function startSession(tag: string, size: SessionSize, cards: Card[]): StudySession {
-  const ids = limitSessionIds(shuffle(dueCards(cards, tag).map((card) => card.id)), size);
+function startSession(
+  tag: string,
+  size: SessionSize,
+  newCap: NewCardCap,
+  cards: Card[],
+  newUsedToday: number,
+): StudySession {
+  const due = dueCards(cards, tag);
+  const learningAndReview = due.filter((card) => card.state !== "new");
+  const news = due.filter((card) => card.state === "new");
+  const newRemaining = newCap === null ? news.length : Math.max(0, newCap - newUsedToday);
+  const allowedNews = news.slice(0, newRemaining);
+  const ids = limitSessionIds(
+    shuffle([...learningAndReview, ...allowedNews].map((card) => card.id)),
+    size,
+  );
   return {
     tag,
     size,
+    newCap,
     ids,
     cursor: ids.length > 0 ? 1 : 0,
     waiting: [],

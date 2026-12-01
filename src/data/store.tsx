@@ -14,6 +14,7 @@ type LibraryContextValue = {
   tags: Tag[];
   cards: Card[];
   addCard: (input: NewCardInput) => void;
+  addCards: (inputs: NewCardInput[]) => number;
   updateCard: (id: string, input: UpdateCardInput) => void;
   deleteCard: (id: string) => void;
   addTag: (name: string) => string | null;
@@ -86,6 +87,27 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     };
 
     setLibrary((current) => (current ? { ...current, cards: [card, ...current.cards] } : current));
+  }, []);
+
+  const addCards = useCallback((inputs: NewCardInput[]) => {
+    const now = Date.now();
+    const created: Card[] = [];
+    for (const input of inputs) {
+      const word = input.word.trim();
+      const translation = input.translation.trim();
+      if (!word || !translation) continue;
+      created.push({
+        id: uid("card"),
+        word,
+        pronunciation: input.pronunciation.trim(),
+        translation,
+        tagIds: input.tagIds,
+        ...createNewCardFields(now),
+      });
+    }
+    if (created.length === 0) return 0;
+    setLibrary((current) => (current ? { ...current, cards: [...created, ...current.cards] } : current));
+    return created.length;
   }, []);
 
   const updateCard = useCallback((id: string, input: UpdateCardInput) => {
@@ -206,6 +228,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       tags: library?.tags ?? [],
       cards: library?.cards ?? [],
       addCard,
+      addCards,
       updateCard,
       deleteCard,
       addTag,
@@ -219,6 +242,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     [
       library,
       addCard,
+      addCards,
       updateCard,
       deleteCard,
       addTag,
