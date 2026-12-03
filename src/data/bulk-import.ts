@@ -18,7 +18,18 @@ function isHeader(fields: string[]) {
   return normalized[0] === "word" || (normalized.includes("word") && normalized.includes("translation"));
 }
 
-/** Parse paste lines: `word \ pronunciation \ translation \ tag \ tag` (pronunciation and tags optional). */
+function parseTagNames(fields: string[]) {
+  const names: string[] = [];
+  for (const field of fields) {
+    for (const part of field.split(",")) {
+      const name = part.trim();
+      if (name) names.push(name);
+    }
+  }
+  return names;
+}
+
+/** Parse paste lines: `word \ pronunciation \ translation \ tag1, tag2` (pronunciation and tags optional). */
 export function parseBulkImport(text: string): BulkImportResult {
   const lines = text.split(/\r?\n/);
   const rows: BulkImportRow[] = [];
@@ -42,7 +53,8 @@ export function parseBulkImport(text: string): BulkImportResult {
     // Positional:
     // 2 → word \ translation
     // 3 → word \ pronunciation \ translation
-    // 4+ → word \ pronunciation \ translation \ tag \ tag…
+    // 4+ → word \ pronunciation \ translation \ tags…
+    // Tags may be extra \ parts and/or comma-separated within a part.
     // Skip pronunciation with an empty slot: word \\ translation \ tag
     if (fields.length === 2) {
       translation = fields[1] ?? "";
@@ -52,10 +64,7 @@ export function parseBulkImport(text: string): BulkImportResult {
     } else {
       pronunciation = fields[1] ?? "";
       translation = fields[2] ?? "";
-      tagNames = fields
-        .slice(3)
-        .map((name) => name.trim())
-        .filter(Boolean);
+      tagNames = parseTagNames(fields.slice(3));
     }
 
     if (!word.trim() || !translation.trim()) {

@@ -323,15 +323,15 @@ function BulkImportSheet({
               One per line, fields separated by \ :{"\n"}
               word \ translation{"\n"}
               word \ pronunciation \ translation{"\n"}
-              word \ pronunciation \ translation \ tag1 \ tag2{"\n"}
-              Skip pronunciation with an empty slot: word \\ translation \ tag1 \ tag2
+              word \ pronunciation \ translation \ tag1, tag2{"\n"}
+              Skip pronunciation with an empty slot: word \\ translation \ tag1, tag2
             </Text>
             <TextInput
               value={text}
               onChangeText={setText}
               onFocus={() => setFocused(true)}
               onBlur={() => setFocused(false)}
-              placeholder={"bonjour \\ hello\nmerci \\ mer-see \\ thank you\nhola \\\\ hello \\ Greetings \\ Basics"}
+              placeholder={"bonjour \\ hello\nmerci \\ mer-see \\ thank you\nhola \\\\ hello \\ Greetings, Basics"}
               placeholderTextColor={colors.placeholder}
               multiline
               textAlignVertical="top"
